@@ -63,6 +63,7 @@ const setup = async ({ width = 1000, height = 700, reduceMotion = true, floatSup
         }
     }
     let intersection;
+    const clock = { now: 0 };
     const document = {
         hidden: false,
         querySelector: () => canvas,
@@ -79,7 +80,9 @@ const setup = async ({ width = 1000, height = 700, reduceMotion = true, floatSup
             scrollY: 0,
             devicePixelRatio: 1,
             matchMedia: (query) => ({
-                matches: (reduceMotion && query.includes('reduced-motion')) || (finePointer && query.includes('pointer: fine')),
+                get matches() {
+                    return (reduceMotion && query.includes('reduced-motion')) || (finePointer && query.includes('pointer: fine'));
+                },
                 addEventListener: (name, callback) => { listeners[query] = callback; },
             }),
             addEventListener: (name, callback) => { listeners[name] = callback; },
@@ -89,7 +92,7 @@ const setup = async ({ width = 1000, height = 700, reduceMotion = true, floatSup
             observe() { intersection([{ isIntersecting: true }]); }
         },
         requestAnimationFrame() {},
-        performance,
+        performance: { now: () => clock.now },
         setTimeout,
         clearTimeout,
         console: { error: (error) => errors.push(error) },
@@ -100,8 +103,12 @@ const setup = async ({ width = 1000, height = 700, reduceMotion = true, floatSup
     await start();
     return {
         renderer, time, settleMs: TILE_SETTLE_MS, hero, listeners, canvasListeners, classes, errors, document,
-        window: context.window,
+        clock, window: context.window,
         intersect: (isIntersecting) => intersection([{ isIntersecting }]),
+        setReducedMotion: (matches) => {
+            reduceMotion = matches;
+            listeners['(prefers-reduced-motion: reduce)']();
+        },
         setContextLost: (lost) => {
             renderer.contextLost = lost;
             canvasListeners[lost ? 'webglcontextlost' : 'webglcontextrestored']();
@@ -109,7 +116,10 @@ const setup = async ({ width = 1000, height = 700, reduceMotion = true, floatSup
     };
 };
 
-const frame = (page, now) => page.renderer.frame?.(now);
+const frame = (page, now) => {
+    page.clock.now = now;
+    page.renderer.frame?.(now);
+};
 
 // The height of each vertex of an edge used by only one triangle, which is an opening in the
 // shell. Vertices are keyed by position, because a flat tile repeats them so each face keeps
@@ -166,7 +176,8 @@ const assertComplete = (page) => {
 
 test('reduced motion shows all tiles, including after a mobile-to-desktop resize', async () => {
     const page = await setup({ width: 390, height: 844 });
-    assert.equal(page.listeners.click, undefined);
+    page.listeners.click({ detail: 1, clientX: 210, clientY: 280, timeStamp: 100 });
+    assert.equal(page.renderer.frame, null);
     assert.equal(shaders.ripple.value[3], 1);
     assertComplete(page);
     page.hero.clientWidth = 1440;
@@ -174,6 +185,31 @@ test('reduced motion shows all tiles, including after a mobile-to-desktop resize
     await resize(page);
     assertComplete(page);
     assert.ok(page.classes.has('is-ready'));
+});
+
+test('switching to reduced motion clears the ripple and stops interaction until motion resumes', async () => {
+    const page = await setup({ reduceMotion: false, finePointer: true });
+    frame(page, 0);
+    frame(page, 2900);
+    assert.equal(shaders.ripple.value[3], 0.5);
+
+    page.setReducedMotion(true);
+    assertComplete(page);
+    assert.equal(shaders.ripple.value[3], 1);
+    assert.equal(page.renderer.frame, null);
+    page.listeners.click({ detail: 1, clientX: 680, clientY: 336, timeStamp: 3000 });
+    page.listeners.pointermove({ clientX: 900, clientY: 300 });
+    page.listeners.scroll();
+    assert.equal(page.renderer.frame, null);
+
+    page.setReducedMotion(false);
+    frame(page, 3100);
+    assertComplete(page);
+    assert.equal(shaders.ripple.value[3], 1);
+    assert.equal(page.renderer.frame, null);
+    page.listeners.click({ detail: 1, clientX: 680, clientY: 336, timeStamp: 3200 });
+    frame(page, 4000);
+    assert.equal(shaders.ripple.value[3], 0.5);
 });
 
 test('reduced-motion resize keeps existing meshes when dimensions do not change', async () => {
@@ -389,19 +425,18 @@ test('a tap sends light across the floor without redrawing shadows, then stops t
 
 test('a new tap replaces the previous ripple and a resize clears it', async () => {
     const page = await setup({ reduceMotion: false });
-    const start = performance.now();
-    frame(page, start);
-    frame(page, start + 2900);
-    page.listeners.click({ detail: 1, clientX: 680, clientY: 336, timeStamp: start + 3000 });
-    frame(page, start + 3400);
+    frame(page, 0);
+    frame(page, 2900);
+    page.listeners.click({ detail: 1, clientX: 680, clientY: 336, timeStamp: 3000 });
+    frame(page, 3400);
     assert.equal(shaders.ripple.value[3], 0.25);
 
     page.hero.clientWidth = 1200;
     await resize(page);
-    frame(page, start + 3500);
+    frame(page, 3500);
     assert.equal(shaders.ripple.value[3], 1);
     assertComplete(page);
-    frame(page, start + 3600);
+    frame(page, 3600);
     assert.equal(page.renderer.frame, null);
 });
 

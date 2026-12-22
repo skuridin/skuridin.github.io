@@ -27,7 +27,7 @@ import { BOKEH_FRAGMENT, COMPOSITE_FRAGMENT, FULLSCREEN_VERTEX, LENS, TILE_SETTL
 
 const canvas = document.querySelector('.mosaic');
 const hero = canvas && canvas.closest('.hero');
-const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
 const INK = '#061614';
 // The camera orbits the emblem at the focus distance, so the emblem is the sharp part.
@@ -266,12 +266,13 @@ const start = async () => {
     // Renders the scene only when something in it moved.
     const render = () => {
         const { width, height, rest, lean, ripple: wave } = view;
+        const still = reducedMotion.matches;
 
         // The pointer leans the floor a little; without one, scrolling does. The light stays where it is.
         const goal = pointer.active
             ? { x: rest.x - (pointer.y / height - 0.5) * 2 * LEAN.x, y: rest.y + (pointer.x / width - 0.5) * 2 * LEAN.y }
             : { x: rest.x + scrolled * LEAN.x, y: rest.y + scrolled * LEAN.y };
-        const leaning = Math.abs(goal.x - lean.x) > 0.01 || Math.abs(goal.y - lean.y) > 0.01;
+        const leaning = !still && (Math.abs(goal.x - lean.x) > 0.01 || Math.abs(goal.y - lean.y) > 0.01);
         if (leaning) {
             lean.x += (goal.x - lean.x) * 0.05;
             lean.y += (goal.y - lean.y) * 0.05;
@@ -282,7 +283,7 @@ const start = async () => {
             return false;
         }
 
-        const progress = wave ? Math.max(0, Math.min(1, (time.value - wave.startedAt) / 1600)) : 1;
+        const progress = wave && !still ? Math.max(0, Math.min(1, (time.value - wave.startedAt) / 1600)) : 1;
         ripple.value = [wave?.x ?? 0, wave?.z ?? 0, 1 / view.radius, progress];
         if (progress === 1) {
             view.ripple = null;
@@ -310,12 +311,11 @@ const start = async () => {
     let shown = false;
     const show = () => {
         shown = true;
-        if (!shaderFailed) {
+        if (!shaderFailed && !renderer.getContext().isContextLost()) {
             canvas.classList.add('is-ready');
         }
     };
 
-    // Only the intersection observer sets this, and it runs only when motion is allowed.
     let visible = false;
     const frame = (now) => {
         if (startAt === undefined) {
@@ -333,8 +333,21 @@ const start = async () => {
     // Runs frames while the hero can be seen and drawn. A frame stops the loop itself once the
     // floor is still, and anything that can move it calls this again.
     const syncLoop = () => {
-        const drawable = visible && !document.hidden && !renderer.getContext().isContextLost();
+        const drawable = visible && !reducedMotion.matches && !document.hidden && !renderer.getContext().isContextLost();
         renderer.setAnimationLoop(drawable ? frame : null);
+    };
+
+    const syncMotion = () => {
+        if (reducedMotion.matches) {
+            time.value = view.finishAt;
+            pointer.active = false;
+            render();
+            show();
+        } else if (shown) {
+            // Resume interaction without replaying the opening animation.
+            startAt = performance.now() - view.finishAt;
+        }
+        syncLoop();
     };
 
     // Lays the floor out again only when the hero size or the screen density changed.
@@ -344,14 +357,7 @@ const start = async () => {
             return;
         }
         layout(width, height);
-        if (reduceMotion) {
-            time.value = view.finishAt;
-            render();
-        } else if (startAt !== undefined) {
-            // A floor that was already shown appears complete instead of assembling again.
-            startAt = Math.min(startAt, performance.now() - view.finishAt);
-        }
-        syncLoop();
+        syncMotion();
     };
 
     try {
@@ -396,8 +402,8 @@ const start = async () => {
         view.settled = false;
         render();
         syncLoop();
-        if (shown && !shaderFailed) {
-            canvas.classList.add('is-ready');
+        if (shown) {
+            show();
         }
     });
 
@@ -417,13 +423,8 @@ const start = async () => {
     };
     watchDensity();
 
-    if (reduceMotion) {
-        time.value = view.finishAt;
-        view.dirty = true;
-        render();
-        show();
-        return;
-    }
+    reducedMotion.addEventListener('change', syncMotion);
+    syncMotion();
 
     new IntersectionObserver(([entry]) => {
         visible = entry.isIntersecting;
@@ -438,7 +439,7 @@ const start = async () => {
     }, { passive: true });
 
     hero.addEventListener('click', (event) => {
-        if (startAt === undefined || !event.detail) {
+        if (reducedMotion.matches || startAt === undefined || !event.detail) {
             return;
         }
         const rect = canvas.getBoundingClientRect();
@@ -453,6 +454,9 @@ const start = async () => {
 
     if (window.matchMedia('(pointer: fine)').matches) {
         hero.addEventListener('pointermove', (event) => {
+            if (reducedMotion.matches) {
+                return;
+            }
             const rect = hero.getBoundingClientRect();
             pointer.x = event.clientX - rect.left;
             pointer.y = event.clientY - rect.top;
