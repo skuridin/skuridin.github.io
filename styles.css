@@ -422,6 +422,7 @@ a {
 
 /* Connect + footer close the page on dark */
 .connect {
+    overflow: hidden;
     overflow: clip;
     isolation: isolate;
 }
