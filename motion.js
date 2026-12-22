@@ -1,18 +1,21 @@
 'use strict';
 
 (() => {
-    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-    if (!reduceMotion && 'IntersectionObserver' in window) {
+    if ('IntersectionObserver' in window) {
         document.documentElement.classList.add('js');
         // The root reaches far above the viewport, so items a fast scroll jumps past still count as seen.
         const observer = new IntersectionObserver((entries) => {
-            entries.filter((entry) => entry.isIntersecting).forEach((entry, index) => {
-                // Items entering together reveal in sequence.
-                entry.target.style.transitionDelay = `${index * 65}ms`;
-                entry.target.classList.add('is-in');
-                observer.unobserve(entry.target);
-            });
+            for (const { target, isIntersecting, boundingClientRect } of entries) {
+                if (!isIntersecting) {
+                    continue;
+                }
+                if (boundingClientRect.bottom <= 0) {
+                    target.classList.remove('reveal');
+                } else {
+                    target.classList.add('is-in');
+                }
+                observer.unobserve(target);
+            }
         }, { rootMargin: '100000px 0px -8% 0px' });
         document.querySelectorAll('.reveal').forEach((item) => observer.observe(item));
     }

@@ -498,8 +498,24 @@ a {
 
 @media screen and (prefers-reduced-motion: no-preference) {
     /* Only hide items that motion.js watches. Keyboard focus skips the reveal. */
-    .js .reveal {
+    .js .reveal.is-in {
         transition: opacity 1.2s var(--ease-out), transform 1.2s var(--ease-out);
+    }
+
+    /* Each list has its own sequence, even when a scroll skips an entire section. */
+    @supports (transition-delay: calc(sibling-index() * 1ms)) {
+        .js li.reveal.is-in {
+            transition-delay: calc((sibling-index() - 1) * 65ms);
+        }
+    }
+
+    @supports not (transition-delay: calc(sibling-index() * 1ms)) {
+        .js li.reveal.is-in:nth-child(2) { transition-delay: 65ms; }
+        .js li.reveal.is-in:nth-child(3) { transition-delay: 130ms; }
+        .js li.reveal.is-in:nth-child(4) { transition-delay: 195ms; }
+        .js li.reveal.is-in:nth-child(5) { transition-delay: 260ms; }
+        .js li.reveal.is-in:nth-child(6) { transition-delay: 325ms; }
+        .js li.reveal.is-in:nth-child(7) { transition-delay: 390ms; }
     }
 
     .js .reveal:focus-within {
@@ -562,6 +578,13 @@ a {
 
 @keyframes hero-exit {
     to { opacity: 0.3; transform: scale(1.08); }
+}
+
+/* Cancel any reveal already in progress when print preview opens. */
+@media print {
+    .reveal {
+        transition: none;
+    }
 }
 
 @media (prefers-reduced-motion: reduce) {
