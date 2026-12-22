@@ -111,6 +111,11 @@ const TESSERA_VERTEX = `#include <begin_vertex>
     vLocal = transformed;
     vSeed = aSeed;
     vGloss = aGloss;
+    // Measure from each tile's centre so the light catches whole facets, not a smooth sheet.
+    float distanceFromTap = length(instanceMatrix[3].xz - uRipple.xy) * uRipple.z;
+    float crest = uRipple.w * 1.15 - 0.12;
+    float glint = 1.0 - smoothstep(0.0, 0.12, abs(distanceFromTap - crest));
+    vGlint = glint * (1.0 - smoothstep(0.35, 1.0, uRipple.w)) * (0.3 + 2.4 * aGloss * aGloss);
     // Tiles grow out of the mortar and settle at their \`at\` time.
     float settle = 1.0 - pow(1.0 - clamp((uTime - aAt) / ${TILE_SETTLE_MS.toFixed(1)}, 0.0, 1.0), 3.0);
     transformed *= settle;
@@ -143,13 +148,19 @@ const TESSERA_FRAGMENT = {
         roughnessFactor = max(roughnessFactor, footprint * 1.2);`,
     '#include <normal_fragment_maps>': `#include <normal_fragment_maps>
         normal = normalize(normal + bump * 0.35);`,
+    '#include <opaque_fragment>': `
+        outgoingLight += vGlint * vec3(1.0, 0.72, 0.36) * (0.16 + diffuseColor.rgb) * smoothstep(0.5, 0.9, vLocal.y);
+        #include <opaque_fragment>`,
 };
 
 export const time = { value: 0 };
+// Floor coordinates (x, z), inverse emblem radius, and progress (1 is still).
+export const ripple = { value: [0, 0, 0, 1] };
 
 export const tesseraMaterial = (material) => {
     material.onBeforeCompile = (shader) => {
         shader.uniforms.uTime = time;
+        shader.uniforms.uRipple = ripple;
         shader.vertexShader = shader.vertexShader
             .replace('#include <common>', `#include <common>
                 attribute float aAt;
@@ -158,6 +169,8 @@ export const tesseraMaterial = (material) => {
                 attribute vec4 aCut1;
                 attribute float aSeed;
                 uniform float uTime;
+                uniform vec4 uRipple;
+                varying float vGlint;
                 varying vec3 vLocal;
                 varying float vSeed;
                 varying float vGloss;`)
@@ -168,6 +181,7 @@ export const tesseraMaterial = (material) => {
                 varying vec3 vLocal;
                 varying float vSeed;
                 varying float vGloss;
+                varying float vGlint;
                 ${NOISE}`),
         );
     };

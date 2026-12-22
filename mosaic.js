@@ -23,7 +23,7 @@ import {
 } from './vendor/three.min.js';
 import { build } from './mosaic-pattern.js';
 import { blurClassifier, createTileMeshes, revealTiles } from './mosaic-tiles.js';
-import { BOKEH_FRAGMENT, COMPOSITE_FRAGMENT, FULLSCREEN_VERTEX, LENS, TILE_SETTLE_MS, flatTesseraGeometry, mortarMaterial, tesseraGeometry, tesseraMaterial, time } from './mosaic-shaders.js';
+import { BOKEH_FRAGMENT, COMPOSITE_FRAGMENT, FULLSCREEN_VERTEX, LENS, TILE_SETTLE_MS, flatTesseraGeometry, mortarMaterial, ripple, tesseraGeometry, tesseraMaterial, time } from './mosaic-shaders.js';
 
 const canvas = document.querySelector('.mosaic');
 const hero = canvas && canvas.closest('.hero');
@@ -147,6 +147,8 @@ const start = async () => {
     };
 
     const pointer = { x: 0, y: 0, active: false };
+    // A first glint follows the tiles out from the centre. Taps can start another.
+    let rippleAt = reduceMotion ? null : 2100;
     // From 0 to 1 over the first half of the hero's scroll, while most of the mosaic is still on screen.
     let scrolled = 0;
     let view;
@@ -201,6 +203,7 @@ const start = async () => {
         composite.uniforms.uVignette.value.set(focus.x, 1 - focus.y);
 
         const radius = wide ? width * 0.72 : width * 1.6;
+        ripple.value = [0, 0, 1 / radius, 1];
         const pitch = radius / 50;
         // Where the camera can be: the resting pose and the four extremes of the pointer lean.
         const poses = [[0, 0], [-LEAN.x, -LEAN.y], [-LEAN.x, LEAN.y], [LEAN.x, -LEAN.y], [LEAN.x, LEAN.y]]
@@ -278,10 +281,17 @@ const start = async () => {
         }
         // Keep rendering until one frame shows the settled floor, however slow the frames are.
         const settling = !view.settled;
-        if (!view.dirty && !settling && !leaning) {
+        if (!view.dirty && !settling && !leaning && rippleAt === null) {
             return false;
         }
 
+        if (rippleAt !== null) {
+            const progress = (time.value - rippleAt) / 1600;
+            ripple.value[3] = Math.max(0, Math.min(1, progress));
+            if (progress >= 1) {
+                rippleAt = null;
+            }
+        }
         for (const mesh of meshes) {
             revealTiles(mesh, time.value);
         }
@@ -297,7 +307,7 @@ const start = async () => {
         screen.material = composite;
         renderer.setRenderTarget(null);
         renderer.render(screen, camera);
-        return settling || leaning;
+        return settling || leaning || rippleAt !== null;
     };
 
     const size = () => [hero.clientWidth, hero.clientHeight];
@@ -343,6 +353,7 @@ const start = async () => {
         } else if (startAt !== undefined) {
             // A floor that was already shown appears complete instead of assembling again.
             startAt = Math.min(startAt, performance.now() - view.finishAt);
+            rippleAt = null;
         }
         syncLoop();
     };
@@ -429,6 +440,22 @@ const start = async () => {
         measureScroll();
         syncLoop();
     }, { passive: true });
+
+    hero.addEventListener('click', (event) => {
+        if (startAt === undefined || !event.detail) {
+            return;
+        }
+        const rect = canvas.getBoundingClientRect();
+        const x = (event.clientX - rect.left) / rect.width;
+        const y = (event.clientY - rect.top) / rect.height;
+        const hit = groundAt(2 * x - 1, 1 - 2 * y, new Vector3());
+        if (hit) {
+            ripple.value[0] = hit.x;
+            ripple.value[1] = hit.z;
+            rippleAt = event.timeStamp - startAt;
+            syncLoop();
+        }
+    });
 
     if (window.matchMedia('(pointer: fine)').matches) {
         hero.addEventListener('pointermove', (event) => {

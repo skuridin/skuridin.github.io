@@ -357,6 +357,15 @@ a {
     color: var(--accent-text);
 }
 
+.section-label::after {
+    content: '';
+    display: block;
+    width: clamp(5rem, 8vw, 8rem);
+    aspect-ratio: 1;
+    margin-top: 2rem;
+    background: url('./section-mark.svg') center / contain no-repeat;
+}
+
 .statement {
     max-width: 30ch;
     font-family: var(--serif);
@@ -379,6 +388,7 @@ a {
 /* Skills under the About statement. Each skill carries its separator in a lead-in; the list starts
    one lead-in early and clips that strip, so separators show only between skills on the same line. */
 .skills-list {
+    --reveal-distance: 0.75rem;
     --lead: 2.5rem;
     list-style: none;
     display: flex;
@@ -412,7 +422,7 @@ a {
 
 /* Connect + footer close the page on dark */
 .connect {
-    overflow: hidden;
+    overflow: clip;
     isolation: isolate;
 }
 
@@ -485,25 +495,50 @@ a {
     color: var(--muted);
 }
 
-/* Scroll reveal; hidden only when motion.js is running */
-.js .reveal {
-    opacity: 0;
-    transform: translateY(2.5rem);
-    transition: opacity 1.2s var(--ease-out), transform 1.2s var(--ease-out);
-}
-
-.js .reveal.is-in {
-    opacity: 1;
-    transform: none;
-}
-
-/* Hero art recedes as it scrolls out */
-@supports (animation-timeline: view()) {
-    .hero-art {
-        animation: hero-exit linear both;
-        animation-timeline: view();
-        animation-range: exit 0% exit 100%;
+@media screen and (prefers-reduced-motion: no-preference) {
+    html {
+        scroll-behavior: smooth;
     }
+
+    /* Only hide items that motion.js watches. Keyboard focus skips the reveal. */
+    .js .reveal {
+        transition: opacity 1.2s var(--ease-out), transform 1.2s var(--ease-out);
+    }
+
+    .js .reveal:focus-within {
+        transition-property: none;
+    }
+
+    .js .reveal:not(.is-in, :focus-within) {
+        opacity: 0;
+        transform: translateY(var(--reveal-distance, 2.5rem));
+    }
+
+    @supports (animation-timeline: view()) and (animation-range: entry) {
+        .hero-art {
+            animation: hero-exit linear both;
+            animation-timeline: view();
+            animation-range: exit 0% exit 100%;
+        }
+
+        .section-label {
+            view-timeline: --label;
+        }
+
+        .section-label::after {
+            animation: turn linear both;
+            animation-timeline: --label;
+        }
+
+        .section:nth-of-type(odd) .section-label::after {
+            animation-direction: reverse;
+        }
+    }
+}
+
+@keyframes turn {
+    from { transform: rotate(-80deg); }
+    to { transform: rotate(80deg); }
 }
 
 @keyframes rise {
@@ -530,13 +565,6 @@ a {
 
 @keyframes hero-exit {
     to { opacity: 0.3; transform: scale(1.08); }
-}
-
-@media print {
-    .js .reveal {
-        opacity: 1;
-        transform: none;
-    }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -595,7 +623,14 @@ a {
     }
 
     .section-label {
+        display: flex;
+        align-items: center;
         padding-top: 0;
+    }
+
+    .section-label::after {
+        width: 3rem;
+        margin: 0 0 0 auto;
     }
 }
 

@@ -9,7 +9,7 @@
         const observer = new IntersectionObserver((entries) => {
             entries.filter((entry) => entry.isIntersecting).forEach((entry, index) => {
                 // Items entering together reveal in sequence.
-                entry.target.style.transitionDelay = `${index * 90}ms`;
+                entry.target.style.transitionDelay = `${index * 65}ms`;
                 entry.target.classList.add('is-in');
                 observer.unobserve(entry.target);
             });

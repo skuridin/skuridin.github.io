@@ -23,6 +23,7 @@ const setup = async ({ width = 1000, height = 700, reduceMotion = true, floatSup
     };
     const canvas = {
         closest: () => hero,
+        getBoundingClientRect: () => ({ left: 0, top: 0, width: hero.clientWidth, height: hero.clientHeight }),
         addEventListener: (name, callback) => { canvasListeners[name] = callback; },
         classList: { add: (name) => classes.add(name), remove: (name) => classes.delete(name) },
     };
@@ -165,6 +166,8 @@ const assertComplete = (page) => {
 
 test('reduced motion shows all tiles, including after a mobile-to-desktop resize', async () => {
     const page = await setup({ width: 390, height: 844 });
+    assert.equal(page.listeners.click, undefined);
+    assert.equal(shaders.ripple.value[3], 1);
     assertComplete(page);
     page.hero.clientWidth = 1440;
     page.hero.clientHeight = 900;
@@ -356,6 +359,31 @@ test('animation renders a complete final frame, then stops scene updates', async
     const finalRenders = page.renderer.sceneRenders;
     frame(page, 11000);
     assert.equal(page.renderer.sceneRenders, finalRenders);
+    assert.equal(page.renderer.frame, null);
+});
+
+test('a tap sends light across the floor without redrawing shadows, then stops the loop', async () => {
+    const page = await setup({ reduceMotion: false });
+    frame(page, 100);
+    frame(page, 3000);
+    const { ripple } = shaders;
+    assert.ok(ripple.value[3] > 0 && ripple.value[3] < 1, 'opening ripple');
+    frame(page, 10000);
+    frame(page, 10016);
+    assert.equal(page.renderer.frame, null);
+    const shadows = page.renderer.shadowRenders;
+
+    // The emblem is centred at (800, 336). A tap to its left stays at the focus depth.
+    page.listeners.click({ detail: 1, clientX: 680, clientY: 336, timeStamp: 11000 });
+    frame(page, 11800);
+    const [x, z, , progress] = ripple.value;
+    assert.ok(Math.abs(x + 120) < 0.01 && Math.abs(z) < 0.01);
+    assert.equal(progress, 0.5);
+    const renders = page.renderer.sceneRenders;
+    frame(page, 13000);
+    assert.equal(ripple.value[3], 1);
+    assert.equal(page.renderer.sceneRenders, renders + 1, 'final frame clears the light');
+    assert.equal(page.renderer.shadowRenders, shadows);
     assert.equal(page.renderer.frame, null);
 });
 
