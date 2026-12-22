@@ -147,8 +147,6 @@ const start = async () => {
     };
 
     const pointer = { x: 0, y: 0, active: false };
-    // A first glint follows the tiles out from the centre. Taps can start another.
-    let rippleAt = reduceMotion ? null : 2100;
     // From 0 to 1 over the first half of the hero's scroll, while most of the mosaic is still on screen.
     let scrolled = 0;
     let view;
@@ -203,7 +201,6 @@ const start = async () => {
         composite.uniforms.uVignette.value.set(focus.x, 1 - focus.y);
 
         const radius = wide ? width * 0.72 : width * 1.6;
-        ripple.value = [0, 0, 1 / radius, 1];
         const pitch = radius / 50;
         // Where the camera can be: the resting pose and the four extremes of the pointer lean.
         const poses = [[0, 0], [-LEAN.x, -LEAN.y], [-LEAN.x, LEAN.y], [LEAN.x, -LEAN.y], [LEAN.x, LEAN.y]]
@@ -262,13 +259,13 @@ const start = async () => {
         key.target.position.set(0, 0, 0);
         key.target.updateMatrixWorld();
         const finishAt = Math.ceil(tiles.reduce((end, tile) => Math.max(end, tile.at + TILE_SETTLE_MS), 0));
-        view = { width, height, pixelRatio, rest, lean: { ...rest }, finishAt, dirty: true };
+        view = { width, height, pixelRatio, radius, rest, lean: { ...rest }, finishAt, dirty: true, ripple: null };
         measureScroll();
     };
 
     // Renders the scene only when something in it moved.
     const render = () => {
-        const { width, height, rest, lean } = view;
+        const { width, height, rest, lean, ripple: wave } = view;
 
         // The pointer leans the floor a little; without one, scrolling does. The light stays where it is.
         const goal = pointer.active
@@ -281,16 +278,14 @@ const start = async () => {
         }
         // Keep rendering until one frame shows the settled floor, however slow the frames are.
         const settling = !view.settled;
-        if (!view.dirty && !settling && !leaning && rippleAt === null) {
+        if (!view.dirty && !settling && !leaning && !wave) {
             return false;
         }
 
-        if (rippleAt !== null) {
-            const progress = (time.value - rippleAt) / 1600;
-            ripple.value[3] = Math.max(0, Math.min(1, progress));
-            if (progress >= 1) {
-                rippleAt = null;
-            }
+        const progress = wave ? Math.max(0, Math.min(1, (time.value - wave.startedAt) / 1600)) : 1;
+        ripple.value = [wave?.x ?? 0, wave?.z ?? 0, 1 / view.radius, progress];
+        if (progress === 1) {
+            view.ripple = null;
         }
         for (const mesh of meshes) {
             revealTiles(mesh, time.value);
@@ -307,7 +302,7 @@ const start = async () => {
         screen.material = composite;
         renderer.setRenderTarget(null);
         renderer.render(screen, camera);
-        return settling || leaning || rippleAt !== null;
+        return settling || leaning || view.ripple !== null;
     };
 
     const size = () => [hero.clientWidth, hero.clientHeight];
@@ -325,6 +320,8 @@ const start = async () => {
     const frame = (now) => {
         if (startAt === undefined) {
             startAt = now;
+            // The first glint follows the tiles out from the centre.
+            view.ripple = { x: 0, z: 0, startedAt: 2100 };
             show();
         }
         time.value = now - startAt;
@@ -353,7 +350,6 @@ const start = async () => {
         } else if (startAt !== undefined) {
             // A floor that was already shown appears complete instead of assembling again.
             startAt = Math.min(startAt, performance.now() - view.finishAt);
-            rippleAt = null;
         }
         syncLoop();
     };
@@ -450,9 +446,7 @@ const start = async () => {
         const y = (event.clientY - rect.top) / rect.height;
         const hit = groundAt(2 * x - 1, 1 - 2 * y, new Vector3());
         if (hit) {
-            ripple.value[0] = hit.x;
-            ripple.value[1] = hit.z;
-            rippleAt = event.timeStamp - startAt;
+            view.ripple = { x: hit.x, z: hit.z, startedAt: event.timeStamp - startAt };
             syncLoop();
         }
     });

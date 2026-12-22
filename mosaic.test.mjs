@@ -387,6 +387,24 @@ test('a tap sends light across the floor without redrawing shadows, then stops t
     assert.equal(page.renderer.frame, null);
 });
 
+test('a new tap replaces the previous ripple and a resize clears it', async () => {
+    const page = await setup({ reduceMotion: false });
+    const start = performance.now();
+    frame(page, start);
+    frame(page, start + 2900);
+    page.listeners.click({ detail: 1, clientX: 680, clientY: 336, timeStamp: start + 3000 });
+    frame(page, start + 3400);
+    assert.equal(shaders.ripple.value[3], 0.25);
+
+    page.hero.clientWidth = 1200;
+    await resize(page);
+    frame(page, start + 3500);
+    assert.equal(shaders.ripple.value[3], 1);
+    assertComplete(page);
+    frame(page, start + 3600);
+    assert.equal(page.renderer.frame, null);
+});
+
 test('scrolling leans a settled floor, then lets the scene rest again', async () => {
     const page = await setup({ reduceMotion: false });
     frame(page, 0);
